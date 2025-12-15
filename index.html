@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Bezier Gyro</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <style>
+        body {
+            margin: 0;
+            background: #1a1a1a;
+            color: #ccc;
+            overflow: hidden;
+            font-family: sans-serif;
+            touch-action: none; /* stop scrolling on mobile */
+        }
+        #ui {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0,0,0,0.8);
+            z-index: 10;
+        }
+        button {
+            padding: 15px 30px;
+            font-size: 18px;
+            background: #00ccff;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        #text {
+            position: absolute;
+            top: 10px; left: 10px;
+            pointer-events: none;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="text">
+        <p>PC: Mouse | Mobile: Tilt Phone</p>
+    </div>
+
+    <div id="ui">
+        <h2>Assignment: Bezier Rope</h2>
+        <p>Tap below to enable sensors</p>
+        <button onclick="startApp()">START DEMO</button>
+    </div>
+
+    <canvas id="c"></canvas>
+
+<script>
+    var canvas = document.getElementById("c");
+    var ctx = canvas.getContext("2d");
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    // Mouse/Target positions
+    var mx = window.innerWidth / 2;
+    var my = window.innerHeight / 2;
+
+    // Fixed Anchors
+    var p0 = { x: 50, y: 300 };
+    var p3 = { x: 800, y: 300 };
+
+    // Physics Points
+    var p1 = { x: 200, y: 100, vx: 0, vy: 0 };
+    var p2 = { x: 500, y: 100, vx: 0, vy: 0 };
+
+    var k = 0.05; // spring stiffness
+    var friction = 0.92;
+
+    function init() {
+        var h = window.innerHeight / 2;
+        var w = window.innerWidth;
+        
+        p0.y = h;
+        p3.y = h;
+        p3.x = w - 50; // 50px from right edge
+
+        p1.x = w * 0.3;
+        p1.y = h;
+        p2.x = w * 0.7;
+        p2.y = h;
+    }
+
+    init();
+
+    // --- MATH (Bézier + Derivative) ---
+    // Kept the same simple formula logic
+    
+    function getPt(t, p0, p1, p2, p3) {
+        var i = 1 - t;
+        var term1 = i*i*i;
+        var term2 = 3 * i * i * t;
+        var term3 = 3 * i * t * t;
+        var term4 = t*t*t;
+
+        var x = (term1 * p0.x) + (term2 * p1.x) + (term3 * p2.x) + (term4 * p3.x);
+        var y = (term1 * p0.y) + (term2 * p1.y) + (term3 * p2.y) + (term4 * p3.y);
+        return {x: x, y: y};
+    }
+
+    function getTan(t, p0, p1, p2, p3) {
+        var i = 1 - t;
+        
+        // simple vector math
+        var d1x = p1.x - p0.x; var d1y = p1.y - p0.y;
+        var d2x = p2.x - p1.x; var d2y = p2.y - p1.y;
+        var d3x = p3.x - p2.x; var d3y = p3.y - p2.y;
+
+        var m1 = 3 * i * i;
+        var m2 = 6 * i * t;
+        var m3 = 3 * t * t;
+
+        var tx = (m1 * d1x) + (m2 * d2x) + (m3 * d3x);
+        var ty = (m1 * d1y) + (m2 * d2y) + (m3 * d3y);
+
+        var len = Math.sqrt(tx*tx + ty*ty);
+        if (len > 0) { tx /= len; ty /= len; }
+
+        return {x: tx, y: ty};
+    }
+
+    // --- PHYSICS LOOP ---
+
+    function update() {
+        // P1 Physics (Target is mouse/gyro - offset)
+        var tx1 = mx - 80; 
+        var ty1 = my;
+
+        p1.vx += (tx1 - p1.x) * k;
+        p1.vy += (ty1 - p1.y) * k;
+        p1.vx *= friction;
+        p1.vy *= friction;
+        p1.x += p1.vx;
+        p1.y += p1.vy;
+
+        // P2 Physics (Target is mouse/gyro + offset)
+        var tx2 = mx + 80;
+        var ty2 = my;
+
+        p2.vx += (tx2 - p2.x) * k;
+        p2.vy += (ty2 - p2.y) * k;
+        p2.vx *= friction;
+        p2.vy *= friction;
+        p2.x += p2.vx;
+        p2.y += p2.vy;
+    }
+
+    function draw() {
+        ctx.fillStyle = "#1a1a1a";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Handles
+        ctx.beginPath();
+        ctx.strokeStyle = "#444";
+        ctx.setLineDash([5, 5]);
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.lineTo(p3.x, p3.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Curve
+        ctx.beginPath();
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 3;
+        ctx.moveTo(p0.x, p0.y);
+        for(var i=0; i<=100; i++) {
+            var pt = getPt(i/100, p0, p1, p2, p3);
+            ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+
+        // Tangents
+        ctx.strokeStyle = "#00ccff";
+        ctx.lineWidth = 1;
+        for(var i=0; i<=100; i+=10) {
+            var t = i/100;
+            var pt = getPt(t, p0, p1, p2, p3);
+            var dir = getTan(t, p0, p1, p2, p3);
+            
+            ctx.beginPath();
+            ctx.moveTo(pt.x, pt.y);
+            ctx.lineTo(pt.x + dir.x * 30, pt.y + dir.y * 30);
+            ctx.stroke();
+        }
+
+        // Dots
+        drawDot(p0.x, p0.y, "red");
+        drawDot(p3.x, p3.y, "red");
+        drawDot(p1.x, p1.y, "#0f0");
+        drawDot(p2.x, p2.y, "#0f0");
+    }
+
+    function drawDot(x, y, c) {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI*2);
+        ctx.fill();
+    }
+
+    function animate() {
+        update();
+        draw();
+        requestAnimationFrame(animate);
+    }
+
+    // --- INPUT HANDLING (GYRO + MOUSE) ---
+
+    // 1. Mouse Fallback
+    window.onmousemove = function(e) {
+        mx = e.clientX;
+        my = e.clientY;
+    };
+
+    // 2. Gyroscope Setup (The Tricky Part)
+    function startApp() {
+        // Remove the overlay
+        document.getElementById("ui").style.display = "none";
+
+        // Check for iOS 13+ permission requirement
+        if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+            DeviceOrientationEvent.requestPermission()
+                .then(response => {
+                    if (response == 'granted') {
+                        window.addEventListener('deviceorientation', handleGyro);
+                    }
+                })
+                .catch(console.error);
+        } else {
+            // Android / Old iOS doesn't need permission
+            window.addEventListener('deviceorientation', handleGyro);
+        }
+
+        animate();
+    }
+
+    function handleGyro(e) {
+        // e.gamma = Left/Right Tilt (-90 to 90)
+        // e.beta = Front/Back Tilt (-180 to 180)
+        
+        // I mapped the tilt to screen coordinates
+        // Gamma: -45deg is Left, +45deg is Right
+        var xTilt = e.gamma; 
+        if (xTilt > 45) xTilt = 45;
+        if (xTilt < -45) xTilt = -45;
+        
+        // Beta: -45deg is Top, +45deg is Bottom
+        var yTilt = e.beta; 
+        if (yTilt > 45) yTilt = 45;
+        if (yTilt < -45) yTilt = -45;
+
+        // Convert degrees to pixels
+        // Map -45..45 to 0..Width
+        mx = (window.innerWidth / 2) + (xTilt * 10); // *10 makes it sensitive
+        my = (window.innerHeight / 2) + (yTilt * 10);
+    }
+
+    window.onresize = function() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        init();
+    };
+
+</script>
+</body>
+</html>
